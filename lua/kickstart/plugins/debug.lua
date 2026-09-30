@@ -261,7 +261,13 @@ end
 
 -- program / cwd / env 都取決於選到的專案，所以整份設定用 __call 產生：nvim-dap 在 coroutine 裡
 -- 呼叫它（dap.lua 的 prepare_config），可以在裡面等選單與建置；任一欄位是 dap.ABORT 就中止。
-local launch = setmetatable({ type = 'coreclr', name = 'launch - netcoredbg', request = 'launch' }, {
+local launch = setmetatable({
+  type = 'coreclr',
+  name = 'launch - netcoredbg',
+  request = 'launch',
+  -- W: 是 subst 到 D:\Substitute\W；nvim 可能送真實路徑，但 PDB 記的是 W:\，兩邊需對應才綁得上中斷點。
+  sourceFileMap = { ['W:\\'] = 'D:\\Substitute\\W\\' },
+}, {
   __call = function(config)
     local function abort(msg)
       if msg then vim.notify(msg, vim.log.levels.ERROR) end
