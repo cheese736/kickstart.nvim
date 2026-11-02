@@ -22,7 +22,26 @@ require('ninetyfive').setup {
 -- Same insert-mode keys Supermaven used.
 vim.keymap.set('i', '<C-l>', '<Cmd>NinetyFiveAccept<CR>', { desc = 'NinetyFive: Accept suggestion' })
 vim.keymap.set('i', '<C-]>', '<Cmd>NinetyFiveReject<CR>', { desc = 'NinetyFive: Clear suggestion' })
-vim.keymap.set('i', '<C-j>', '<Cmd>NinetyFiveAcceptWord<CR>', { desc = 'NinetyFive: Accept word' })
+-- Accept word. The plugin's accept_word stops at the first newline, so once
+-- you've word-accepted to the end of a line (remaining suggestion starts with
+-- "\n") it accepts nothing and <C-j> goes dead. In that case accept the line
+-- break instead (accept_line takes text up to and including the first "\n"),
+-- so repeated <C-j> keeps walking into the next line's suggestion.
+vim.keymap.set('i', '<C-j>', function()
+  local nf = require 'ninetyfive'
+  local c = require('ninetyfive.completion').get()
+  -- The suggestion arrives as streamed chunks (possibly empty, vim.NIL-terminated).
+  local text = ''
+  for _, chunk in ipairs(c and c.completion or {}) do
+    if chunk == vim.NIL or #text > 0 then break end
+    text = text .. tostring(chunk)
+  end
+  if text:sub(1, 1) == '\n' then
+    nf.accept_line()
+  else
+    nf.accept_word()
+  end
+end, { desc = 'NinetyFive: Accept word' })
 
 -- Quick on/off switch (e.g. before screen-sharing), alongside the existing
 -- Claude keymaps under the same "[A]I / Claude" which-key group.
