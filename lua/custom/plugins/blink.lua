@@ -34,7 +34,7 @@ require('blink.cmp').setup {
       'select_and_accept',
       'snippet_forward',
       -- Accept NinetyFive's inline ghost text, if it's showing one.
-      -- (NinetyFive's own accept key is <C-l>, kept as a backup; see ninetyfive.lua.)
+      -- (<C-k> below is the dedicated accept-all key; see ninetyfive.lua.)
       function()
         if require('ninetyfive.completion').has_active_completion() then
           -- <Tab> is bound as an expr-mapping (blink.cmp/keymap/apply.lua),
@@ -45,6 +45,22 @@ require('blink.cmp').setup {
           return true
         end
       end,
+      'fallback',
+    },
+    -- <C-k>: accept the whole NinetyFive suggestion when one is showing;
+    -- otherwise keep the default preset's signature-help toggle. Lives here
+    -- rather than in ninetyfive.lua because blink's buffer-local <C-k> would
+    -- shadow a global insert-mode map.
+    ['<C-k>'] = {
+      function()
+        if require('ninetyfive.completion').has_active_completion() then
+          -- Same textlock deferral as <Tab> above.
+          vim.schedule(function() require('ninetyfive').accept() end)
+          return true
+        end
+      end,
+      'show_signature',
+      'hide_signature',
       'fallback',
     },
     ['<M-j>'] = { 'select_next', 'fallback' },

@@ -19,8 +19,8 @@ require('ninetyfive').setup {
   indexing = { mode = 'on' },
 }
 
--- Same insert-mode keys Supermaven used.
-vim.keymap.set('i', '<C-l>', '<Cmd>NinetyFiveAccept<CR>', { desc = 'NinetyFive: Accept suggestion' })
+-- Insert-mode keys. Accept-all is <C-k>, defined in blink.lua's keymap
+-- (blink's buffer-local <C-k> signature toggle would shadow a map here).
 vim.keymap.set('i', '<C-]>', '<Cmd>NinetyFiveReject<CR>', { desc = 'NinetyFive: Clear suggestion' })
 -- Accept word. The plugin's accept_word stops at the first newline, so once
 -- you've word-accepted to the end of a line (remaining suggestion starts with
