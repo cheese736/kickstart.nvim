@@ -11,7 +11,23 @@ local WORKSPACE_PREFIX = 'W:\\'
 
 local COLLECTION = 'http://192.168.3.237:8080/teamnexgencollection'
 local WORKSPACE = 'MIS_3420'
-M.WORKSPACE_ROOT = 'W:\\Visual Studio 2022\\TeamNexgen.Surgery'
+-- Common parent of all of MIS_3420's working folders (`tf workfold`:
+-- ...\SourceCode, ...\Devsite, ...\TeamNexgen.Surgery\Com.TeamNexgen.Surgery_Dev).
+-- Not itself a mapped folder, so it can't be passed to tf as an itemspec;
+-- it's only stripped from paths for display (Pending Changes popup, diff buffer names).
+M.WORKSPACE_ROOT = 'W:\\Visual Studio 2022'
+
+--- tf.exe writes its output in the console code page (cp950/Big5 on this
+--- machine, even for -format:xml), while Neovim works in UTF-8. Convert so
+--- Chinese messages and paths aren't mojibake.
+--- @param s string
+--- @return string
+local function decode(s)
+  if s == '' then
+    return s
+  end
+  return vim.iconv(s, 'cp950', 'utf-8') or s
+end
 
 --- Convert a physical path (D:\Substitute\W\...) to the TFVC workspace path (W:\...).
 function M.to_tf_path(path)
@@ -41,11 +57,11 @@ function M.run(args, on_exit)
   vim.system(cmd, { text = true }, function(result)
     local ok = result.code == 0
     vim.schedule(function()
-      local out = (result.stdout or '') .. (result.stderr or '')
-      out = vim.trim(out)
+      local stdout, stderr = decode(result.stdout or ''), decode(result.stderr or '')
+      local out = vim.trim(stdout .. stderr)
       vim.notify(out ~= '' and out or ('tf ' .. table.concat(args, ' ')), ok and vim.log.levels.INFO or vim.log.levels.ERROR, { title = 'TFVC' })
       if on_exit then
-        on_exit(ok, result.stdout or '', result.stderr or '')
+        on_exit(ok, stdout, stderr)
       end
     end)
   end)
@@ -60,7 +76,7 @@ function M.run_raw(args, on_exit)
 
   vim.system(cmd, { text = true }, function(result)
     vim.schedule(function()
-      on_exit(result.code == 0, result.stdout or '', result.stderr or '')
+      on_exit(result.code == 0, decode(result.stdout or ''), decode(result.stderr or ''))
     end)
   end)
 end
@@ -86,12 +102,12 @@ local function chg_label(chg)
 end
 
 --- List all pending changes in the TFVC workspace.
+--- No itemspec: with `-workspace:` alone, tf reports every pending change in
+--- that workspace, across all of its working folders.
 --- @param on_done fun(changes: table[]|nil, err: string|nil)
 function M.list_pending_changes(on_done)
   local args = {
     'status',
-    M.WORKSPACE_ROOT,
-    '-recursive',
     '-format:xml',
     '-collection:' .. COLLECTION,
     '-workspace:' .. WORKSPACE,
