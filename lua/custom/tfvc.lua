@@ -25,6 +25,12 @@ end
 --- @param path string
 function M.is_tfvc_path(path) return path:sub(1, #SUBST_PREFIX):lower() == SUBST_PREFIX:lower() end
 
+--- Like `is_tfvc_path`, but also accepts paths already in the W:\ form
+--- (e.g. files opened from the Pending Changes popup, whose `local` paths
+--- come back from `tf status` as W:\...).
+--- @param path string
+function M.is_workspace_path(path) return M.is_tfvc_path(path) or path:sub(1, #WORKSPACE_PREFIX):lower() == WORKSPACE_PREFIX:lower() end
+
 --- Run `tf <args>` asynchronously and notify with the result.
 --- @param args string[]
 --- @param on_exit fun(ok: boolean, stdout: string, stderr: string)|nil
@@ -133,6 +139,19 @@ function M.checkin_many(paths, comment, on_done)
   vim.list_extend(args, paths)
   vim.list_extend(args, { '-comment:' .. comment, '-noprompt', '-collection:' .. COLLECTION, '-workspace:' .. WORKSPACE })
   M.run(args, on_done)
+end
+
+--- Download one version of a file from the server into `out_file`.
+--- Uses `-output:` (raw bytes) rather than `-console`, so the content isn't
+--- run through the console code page (keeps UTF-8/BOM/Big5 intact).
+--- `-collection:` is deliberately omitted: with a local W:\ itemspec tf
+--- resolves the workspace from the path and only warns that it ignores it.
+--- @param path string local file path (D:\Substitute\W\... or W:\...)
+--- @param version string versionspec, e.g. 'W' (workspace version) or 'T' (latest)
+--- @param out_file string
+--- @param on_done fun(ok: boolean, stdout: string, stderr: string)
+function M.view(path, version, out_file, on_done)
+  M.run_raw({ 'view', M.to_tf_path(path), '-version:' .. version, '-output:' .. out_file, '-noprompt' }, on_done)
 end
 
 local function with_recursive(args, node_type)

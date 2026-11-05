@@ -58,6 +58,18 @@ require('neo-tree').setup {
       tfvc_pending = function()
         require('custom.tfvc_pending').open()
       end,
+      tfvc_diff = function(state)
+        local node = state.tree:get_node()
+        if node.type ~= 'file' then
+          vim.notify('TFVC diff works on files only', vim.log.levels.WARN, { title = 'TFVC' })
+          return
+        end
+        local path = node.path
+        -- Open the file in the editor window first (this also closes the
+        -- float), then diff it once neo-tree has finished switching windows.
+        fs_commands.open(state)
+        vim.schedule(function() require('custom.tfvc_diff').compare(path) end)
+      end,
     },
     window = {
       mappings = {
@@ -69,6 +81,7 @@ require('neo-tree').setup {
         ['Td'] = { 'tfvc_delete', nowait = false },
         ['Ts'] = { 'tfvc_status', nowait = false },
         ['Tp'] = { 'tfvc_pending', nowait = false },
+        ['TD'] = { 'tfvc_diff', nowait = false },
       },
     },
   },
