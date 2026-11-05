@@ -18,15 +18,37 @@ local function relative_path(path)
   return (path:gsub('^' .. prefix, ''))
 end
 
+--- Cut `s` from the left so it fits in `max` display cells, marking the cut
+--- with '…'. Keeps the end of a path (file name + nearest folders), which is
+--- the part that actually tells files apart.
+local function truncate_left(s, max)
+  if vim.fn.strdisplaywidth(s) <= max then
+    return s
+  end
+  if max <= 1 then
+    return '…'
+  end
+  local skip = 0
+  local nchars = vim.fn.strchars(s)
+  while skip < nchars and vim.fn.strdisplaywidth(vim.fn.strcharpart(s, skip)) > max - 1 do
+    skip = skip + 1
+  end
+  return '…' .. vim.fn.strcharpart(s, skip)
+end
+
 local function render()
   if not state.popup then
     return
   end
   local bufnr = state.popup.bufnr
+  local info = vim.fn.getwininfo(state.popup.winid)[1]
+  local text_width = info and (info.width - info.textoff) or math.huge
   local lines = {}
   for _, change in ipairs(state.changes) do
     local box = change.included and '[x]' or '[ ]'
-    table.insert(lines, string.format('%s %-2s %s', box, change.label, relative_path(change.local_path)))
+    local prefix = string.format('%s %-2s ', box, change.label)
+    local path = truncate_left(relative_path(change.local_path), text_width - vim.fn.strdisplaywidth(prefix))
+    table.insert(lines, prefix .. path)
   end
   if #lines == 0 then
     lines = { '(no pending changes)' }
@@ -127,6 +149,9 @@ local function create_popup()
     position = '50%',
     size = { width = '80%', height = '70%' },
     buf_options = { modifiable = false },
+    -- render() already fits each entry into the window width; this just
+    -- guarantees one line per file even if the window shrinks afterwards.
+    win_options = { wrap = false },
   }
   popup:mount()
 
