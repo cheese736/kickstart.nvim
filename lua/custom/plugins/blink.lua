@@ -113,7 +113,7 @@ require('blink.cmp').setup {
   },
 
   sources = {
-    default = { 'lsp', 'snippets', 'buffer' },
+    default = { 'lsp', 'snippets' },
   },
 
   snippets = { preset = 'luasnip' },
