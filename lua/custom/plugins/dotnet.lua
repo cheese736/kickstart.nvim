@@ -1,5 +1,5 @@
--- .NET development comfort layer: Roslyn LSP client, CodeLens, DAP attach,
--- and quick terminal shortcuts for the dotnet CLI.
+-- .NET development comfort layer: Roslyn LSP client, CodeLens and quick
+-- terminal shortcuts for the dotnet CLI (DAP lives in kickstart.plugins.debug).
 
 vim.pack.add { 'https://github.com/seblyng/roslyn.nvim' }
 
@@ -230,14 +230,9 @@ vim.api.nvim_create_autocmd('LspAttach', {
   end,
 })
 
--- Attach to an already-running process (e.g. `dotnet watch run`), alongside
--- the existing launch config in kickstart.plugins.debug.
-table.insert(require('dap').configurations.cs, {
-  type = 'coreclr',
-  name = 'attach - netcoredbg',
-  request = 'attach',
-  processId = require('dap.utils').pick_process,
-})
+-- The DAP "attach - netcoredbg" configuration lives in kickstart.plugins.debug,
+-- which is loaded on demand (nvim-dap isn't on the runtimepath yet when this
+-- file runs).
 
 -- Quick dotnet CLI terminal, reusing a single scratch split so repeated
 -- commands don't stack up windows.

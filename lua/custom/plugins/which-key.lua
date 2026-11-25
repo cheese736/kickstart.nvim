@@ -18,6 +18,9 @@ require('which-key').setup {
   -- declared next to their keymaps in neotest.lua, dotnet.lua and claude.lua.)
   spec = {
     { '<leader>s', group = '[S]earch', mode = { 'n', 'v' } },
+    -- TFVC keymaps (<leader>vp / <leader>vd) live in init.lua's SECTION 1,
+    -- which runs before which-key is on the runtimepath, so the group is here.
+    { '<leader>v', group = '[V]ersion control (TFVC)' },
     -- Bare `L` (no leader) rather than `<leader>l`: every submap below is
     -- buffer-local, only set once an LSP client attaches, so this only
     -- shadows the builtin `L` motion in buffers you're actively coding in.

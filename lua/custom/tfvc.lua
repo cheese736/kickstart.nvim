@@ -1,7 +1,9 @@
 -- TFVC (Team Foundation Version Control) CLI wrapper
 -- Used by lua/kickstart/plugins/neo-tree.lua to run tf.exe against the
 -- node under the cursor in the neo-tree filesystem window, and by the
--- InsertEnter checkout prompt at the bottom of this file.
+-- InsertEnter checkout prompt at the bottom of this file. init.lua requires
+-- this module at startup so that prompt is registered even if neo-tree
+-- is never loaded.
 
 local M = {}
 
@@ -34,6 +36,15 @@ function M.to_tf_path(path)
   local prefix = vim.pesc(SUBST_PREFIX)
   local converted = path:gsub('^' .. prefix, WORKSPACE_PREFIX)
   return converted
+end
+
+--- The reverse: a W:\... path back to its physical D:\Substitute\W\... path
+--- (slashes normalized, drive letter case-insensitive); nil if not under W:\.
+--- @param path string
+--- @return string?
+function M.to_physical_path(path)
+  local p = path:gsub('/', '\\')
+  if p:sub(1, #WORKSPACE_PREFIX):lower() == WORKSPACE_PREFIX:lower() then return SUBST_PREFIX .. p:sub(#WORKSPACE_PREFIX + 1) end
 end
 
 --- Whether a physical path lives inside the TFVC-substituted workspace
@@ -270,6 +281,26 @@ vim.api.nvim_create_autocmd('InsertEnter', {
         end)
       end)
     end)
+  end,
+})
+
+-- 先前的做法（除錯器 subst 修正，見 kickstart/plugins/debug.lua）把 v:oldfiles 改寫成
+-- W:\... 並存進 shada，從 <leader>s. 開會得到 W: buffer。換回 D:\ 並去重，保留先出現的順序。
+-- shada 在 init.lua 跑完之後才讀入，所以要等 VimEnter。（原本在 debug.lua，該檔改為按除錯鍵
+-- 時才載入後移到這裡，確保啟動時一定會註冊。）
+vim.api.nvim_create_autocmd('VimEnter', {
+  group = vim.api.nvim_create_augroup('subst-real-oldfiles', { clear = true }),
+  once = true,
+  callback = function()
+    local seen, files = {}, {}
+    for _, f in ipairs(vim.v.oldfiles) do
+      local p = M.to_physical_path(f) or f
+      if not seen[p:lower()] then
+        seen[p:lower()] = true
+        files[#files + 1] = p
+      end
+    end
+    vim.v.oldfiles = files
   end,
 })
 

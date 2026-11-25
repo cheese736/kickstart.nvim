@@ -253,6 +253,10 @@ do
 
   vim.keymap.set('n', '<leader>vp', function() require('custom.tfvc_pending').open() end, { desc = 'TFVC Pending Changes' })
   vim.keymap.set('n', '<leader>vd', function() require('custom.tfvc_diff').compare() end, { desc = 'TFVC Diff with workspace version' })
+  -- Registers the "read-only file -> run TFVC checkout?" prompt on InsertEnter
+  -- (bottom of tfvc.lua). Required explicitly: it used to get registered only
+  -- as a side effect of kickstart.plugins.neo-tree requiring the module.
+  require 'custom.tfvc'
 
   -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
   -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which
@@ -608,7 +612,38 @@ do
   --  Here are some example plugins that I've included in the Kickstart repository.
   --  Uncomment any of the lines below to enable them (you will need to restart nvim).
   --
-  require 'kickstart.plugins.debug'
+
+  -- kickstart.plugins.debug (nvim-dap, nvim-dap-ui, the netcoredbg adapter)
+  -- adds ~35 ms to startup but is only needed when debugging, so it's loaded
+  -- on the first press of one of its keys: each stub below requires it (which
+  -- replaces every stub with the real mapping) and then runs the real mapping
+  -- for the key that was pressed. Keep this list in sync with debug.lua.
+  for _, key in ipairs {
+    { 'n', '<F5>', 'Debug: Start/Continue' },
+    { 'n', '<F7>', 'Debug: Variables (float)' },
+    { 'n', '<F9>', 'Debug: Step Out' },
+    { 'n', '<F10>', 'Debug: Step Over' },
+    { 'n', '<F11>', 'Debug: Step Into' },
+    { 'n', '<leader>b', 'Debug: Toggle Breakpoint' },
+    { 'n', '<leader>B', 'Debug: Set Breakpoint' },
+    { 'n', '<leader>dx', 'Debug: Stop' },
+    { 'n', '<leader>dX', 'Debug: Clear all breakpoints' },
+    { 'n', '<leader>dc', 'Debug: Go to current frame' },
+    { 'n', '<leader>du', 'DAP UI (float)' },
+    { { 'n', 'v' }, '<leader>de', 'DAP Add word under cursor to Watches' },
+    { { 'n', 'v' }, 'Q', 'DAP Peek' },
+  } do
+    local modes, lhs, desc = key[1], key[2], key[3]
+    local stub
+    stub = function()
+      require 'kickstart.plugins.debug'
+      local mode = vim.api.nvim_get_mode().mode:find '^[vV\22]' and 'v' or 'n'
+      local real = vim.fn.maparg(lhs, mode, false, true)
+      if real.callback and real.callback ~= stub then real.callback() end
+    end
+    vim.keymap.set(modes, lhs, stub, { desc = desc })
+  end
+
   -- require 'kickstart.plugins.indent_line'
   -- require 'kickstart.plugins.lint'
   require 'kickstart.plugins.autopairs'

@@ -34,23 +34,8 @@ end
 local function to_subst(path) return swap_prefix(path, subst_real_prefix, subst_prefix) end
 local function to_real(path) return swap_prefix(path, subst_prefix, subst_real_prefix) end
 
--- 先前的做法把 v:oldfiles 改寫成 W:\...並存進 shada，從 <leader>s. 開會得到 W: buffer。
--- 換回 D:\ 並去重，保留先出現的順序。shada 在 init.lua 跑完之後才讀入，所以要等 VimEnter。
-vim.api.nvim_create_autocmd('VimEnter', {
-  group = vim.api.nvim_create_augroup('subst-real-oldfiles', { clear = true }),
-  once = true,
-  callback = function()
-    local seen, files = {}, {}
-    for _, f in ipairs(vim.v.oldfiles) do
-      local p = to_real(f) or f
-      if not seen[p:lower()] then
-        seen[p:lower()] = true
-        files[#files + 1] = p
-      end
-    end
-    vim.v.oldfiles = files
-  end,
-})
+-- 這個檔案改為第一次按除錯鍵時才載入（見 init.lua SECTION 9），所以 v:oldfiles 的
+-- W:\ → D:\ 修正（必須在 VimEnter 時執行）已移到 lua/custom/tfvc.lua。
 
 vim.pack.add {
   'https://github.com/mfussenegger/nvim-dap',
@@ -232,8 +217,7 @@ dap.adapters.coreclr = {
     'mason', 'packages', 'netcoredbg', 'netcoredbg',
     'netcoredbg' .. (vim.fn.has 'win32' == 1 and '.exe' or '')
   ),
-  -- 診斷用：引擎 log 寫到 stdpath('cache')/netcoredbg.log，查完中斷點問題後可移除。
-  args = { '--interpreter=vscode', '--engineLogging=' .. vim.fs.joinpath(vim.fn.stdpath 'cache', 'netcoredbg.log') },
+  args = { '--interpreter=vscode' },
 }
 
 -- 送出：中斷點路徑 D: → W:（見檔案開頭說明）。
@@ -366,7 +350,15 @@ local launch = setmetatable({ type = 'coreclr', name = 'launch - netcoredbg', re
   end,
 })
 
--- The "attach - netcoredbg" configuration is appended by custom.plugins.dotnet.
 dap.configurations.cs = {
   launch,
+  -- Attach to an already-running process (e.g. `dotnet watch run`). Lives here
+  -- rather than in dotnet.lua because this file is now loaded on demand, after
+  -- dotnet.lua has run (see init.lua SECTION 9).
+  {
+    type = 'coreclr',
+    name = 'attach - netcoredbg',
+    request = 'attach',
+    processId = require('dap.utils').pick_process,
+  },
 }
