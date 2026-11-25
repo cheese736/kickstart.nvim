@@ -14,9 +14,10 @@ require('which-key').setup {
     { 'L', mode = { 'n', 'x' } },
   },
   -- Document existing key chains
+  -- (<leader>t [T]est, <leader>d [D]otnet / Debug and <leader>a [A]I are
+  -- declared next to their keymaps in neotest.lua, dotnet.lua and claude.lua.)
   spec = {
     { '<leader>s', group = '[S]earch', mode = { 'n', 'v' } },
-    { '<leader>t', group = '[T]oggle' },
     -- Bare `L` (no leader) rather than `<leader>l`: every submap below is
     -- buffer-local, only set once an LSP client attaches, so this only
     -- shadows the builtin `L` motion in buffers you're actively coding in.

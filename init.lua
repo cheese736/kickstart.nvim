@@ -376,8 +376,18 @@ do
       local kind = ev.data.kind
       if kind ~= 'install' and kind ~= 'update' then return end
 
-      if name == 'telescope-fzf-native.nvim' and vim.fn.executable 'make' == 1 then
-        run_build(name, { 'make' }, ev.data.path)
+      if name == 'telescope-fzf-native.nvim' then
+        if vim.fn.executable 'make' == 1 then
+          run_build(name, { 'make' }, ev.data.path)
+        elseif vim.fn.executable 'gcc' == 1 then
+          -- No make (e.g. on Windows): run the Makefile's single compile
+          -- step directly. The extension loads build/libfzf.{dll,so}.
+          vim.fn.mkdir(vim.fs.joinpath(ev.data.path, 'build'), 'p')
+          local is_win = vim.fn.has 'win32' == 1
+          local cmd = { 'gcc', '-O3', '-Wall', '-std=gnu99', '-shared', 'src/fzf.c', '-o', is_win and 'build/libfzf.dll' or 'build/libfzf.so' }
+          if not is_win then table.insert(cmd, 2, '-fpic') end
+          run_build(name, cmd, ev.data.path)
+        end
         return
       end
 
@@ -397,17 +407,18 @@ end
 
 -- ============================================================
 -- SECTION 3: UI / CORE UX PLUGINS
--- guess-indent, gitsigns, which-key, todo-comments, mini modules
+-- colorscheme, guess-indent, gitsigns, which-key, todo-comments, mini modules
 -- ============================================================
+
+-- [[ Colorscheme ]]
+-- Lives in `lua/custom/plugins/colortheme.lua`. Loaded first so every UI
+-- plugin below is set up against the final palette.
+require 'custom.plugins.colortheme'
+
 require 'custom.plugins.guess-indent'
 require 'custom.plugins.devicons'
 require 'custom.plugins.gitsigns'
 require 'custom.plugins.which-key'
-
--- [[ Colorscheme ]]
--- Moved to `lua/custom/plugins/colortheme.lua` (loaded at the end of this
--- file via `require 'custom.plugins'`).
-
 require 'custom.plugins.todo-comments'
 require 'custom.plugins.mini'
 

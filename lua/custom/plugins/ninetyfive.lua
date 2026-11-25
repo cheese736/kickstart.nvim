@@ -1,6 +1,6 @@
--- NinetyFive: cloud-backed ghost-text completion, replacing Supermaven
--- (see supermaven.lua, currently commented out). Accept keys carried over
--- from Supermaven. <Tab> itself is NOT bound here -- blink.cmp's own <Tab>
+-- NinetyFive: cloud-backed ghost-text completion, replacing Supermaven and,
+-- before that, Copilot (both removed; see git history). Accept keys carried
+-- over from Supermaven. <Tab> itself is NOT bound here -- blink.cmp's own <Tab>
 -- keymap (blink.lua) checks NinetyFive's suggestion as a fallback so blink's
 -- menu always wins priority. These are just extra direct-access keys.
 

@@ -113,7 +113,12 @@ require('blink.cmp').setup {
   },
 
   sources = {
-    default = { 'lsp', 'snippets' },
+    default = { 'lsp', 'snippets', 'lazydev' },
+    providers = {
+      -- `require('…')` module-path completion while editing this config
+      -- (lazydev.lua); only enables itself in Lua buffers lazydev attached to.
+      lazydev = { module = 'lazydev.integrations.blink', score_offset = 100 },
+    },
   },
 
   snippets = { preset = 'luasnip' },

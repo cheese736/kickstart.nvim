@@ -40,7 +40,13 @@ statusline.section_location = function() return '%2l:%-2v' end
 -- Dim the directory part of the filename so the filename itself stands
 -- out; also shorten the directory to be relative to the cwd instead of
 -- always printing the full absolute path.
-vim.api.nvim_set_hl(0, 'MiniStatuslineFilenameDir', { link = 'Comment', default = true })
+-- Re-applied on ColorScheme, since `:colorscheme` (`:hi clear`) drops it.
+local function set_filename_dir_highlight() vim.api.nvim_set_hl(0, 'MiniStatuslineFilenameDir', { link = 'Comment', default = true }) end
+set_filename_dir_highlight()
+vim.api.nvim_create_autocmd('ColorScheme', {
+  group = vim.api.nvim_create_augroup('mini-statusline-filename-dir', { clear = true }),
+  callback = set_filename_dir_highlight,
+})
 ---@diagnostic disable-next-line: duplicate-set-field
 statusline.section_filename = function()
   local path = vim.api.nvim_buf_get_name(0)

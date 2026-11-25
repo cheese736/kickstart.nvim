@@ -51,12 +51,9 @@ local servers = {
         },
         workspace = {
           checkThirdParty = false,
-          -- NOTE: this is a lot slower and will cause issues when working on your own configuration.
-          --  See https://github.com/neovim/nvim-lspconfig/issues/3189
-          library = vim.tbl_extend('force', vim.api.nvim_get_runtime_file('', true), {
-            '${3rd}/luv/library',
-            '${3rd}/busted/library',
-          }),
+          -- No `library` here: lazydev.nvim (lazydev.lua) adds the Neovim
+          -- runtime plus only the plugins a file actually `require`s, on
+          -- demand, instead of indexing every runtimepath directory up front.
         },
       })
     end,
@@ -84,6 +81,12 @@ require('mason').setup {
     'github:Crashdummyy/mason-registry',
     'github:mason-org/mason-registry',
   },
+  -- The office network blocks the GitHub release download of the registry
+  -- archive, so the automatic refresh (attempted on every startup once the
+  -- cache is older than 24h) always fails and just costs startup time.
+  -- Refresh manually with :MasonUpdate (it bypasses this setting) when on a
+  -- network that allows it; installed packages keep working off the cache.
+  registry_cache = { refresh = false },
 }
 
 -- Ensure the servers and tools above are installed
@@ -112,6 +115,7 @@ vim.list_extend(ensure_installed, {
   'vue-language-server',
   'typescript-language-server',
   'roslyn',
+  'netcoredbg', -- debug adapter for kickstart.plugins.debug's `coreclr` config
 })
 
 require('mason-tool-installer').setup { ensure_installed = ensure_installed }

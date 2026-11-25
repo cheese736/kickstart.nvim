@@ -28,10 +28,30 @@ local telescope_plugins = {
   'https://github.com/nvim-telescope/telescope.nvim',
   'https://github.com/nvim-telescope/telescope-ui-select.nvim',
 }
-if vim.fn.executable 'make' == 1 then table.insert(telescope_plugins, 'https://github.com/nvim-telescope/telescope-fzf-native.nvim') end
+-- fzf-native is a C extension: it's built with make, or with gcc directly
+-- when make isn't installed (see the PackChanged hook in init.lua). Probe for
+-- a compiler only while it isn't installed yet: on Windows every executable()
+-- lookup walks the whole PATH (10-17 ms each on this machine).
+local fzf_native_dir = vim.fs.joinpath(vim.fn.stdpath 'data', 'site', 'pack', 'core', 'opt', 'telescope-fzf-native.nvim')
+if vim.uv.fs_stat(fzf_native_dir) or vim.fn.executable 'make' == 1 or vim.fn.executable 'gcc' == 1 then
+  table.insert(telescope_plugins, 'https://github.com/nvim-telescope/telescope-fzf-native.nvim')
+end
 
 -- NOTE: You can install multiple plugins at once
 vim.pack.add(telescope_plugins)
+
+-- Build output, package caches and test results never belong in file/grep
+-- results. The TFVC workspace has no .git, so rg ignores every .gitignore in
+-- it (e.g. the Vue apps' node_modules/dist) and doesn't understand .tfignore:
+-- --no-require-git makes those .gitignore files count, and the globs drop
+-- the .NET/npm output dirs on top. At the workspace root this cuts the file
+-- list from ~194k to ~68k entries. Shared by find_files and live_grep /
+-- grep_string (both run rg).
+local excluded_dirs = { 'bin', 'obj', 'node_modules', 'packages', 'TestResults' }
+local rg_filters = { '--no-require-git' }
+for _, dir in ipairs(excluded_dirs) do
+  table.insert(rg_filters, '--glob=!' .. dir)
+end
 
 -- See `:help telescope` and `:help telescope.setup()`
 require('telescope').setup {
@@ -40,17 +60,11 @@ require('telescope').setup {
   defaults = {
     -- Truncate long paths from the left so the filename (right side) always stays visible
     path_display = { 'truncate' },
+    -- telescope's default rg arguments, plus the filters above.
+    vimgrep_arguments = vim.list_extend({ 'rg', '--color=never', '--no-heading', '--with-filename', '--line-number', '--column', '--smart-case' }, rg_filters),
     -- mappings = {
     --   i = { ['<c-enter>'] = 'to_fuzzy_refine' },
     -- },
-    mappings = {
-      -- Insert-mode <C-d> used to be remapped to delete_buffer here, but
-      -- that's a `defaults` mapping so it leaked into every picker (e.g.
-      -- shadowing live_grep's preview-scroll-down while typing a query).
-      -- Normal-mode 'dd' below is unaffected since it only makes sense
-      -- in the buffers picker anyway.
-      n = { ['dd'] = require('telescope.actions').delete_buffer },
-    },
     layout_config = {
       width = 0.95,
       height = 0.95,
@@ -68,6 +82,11 @@ require('telescope').setup {
     },
   },
   pickers = {
+    find_files = {
+      -- `rg --files` with the filters above (telescope still appends
+      -- --hidden / --no-ignore etc. when those picker options are given).
+      find_command = vim.list_extend({ 'rg', '--files', '--color', 'never' }, rg_filters),
+    },
     live_grep = {
       -- The Preview pane already shows the full matched line, so
       -- repeating it in Results just eats width there for nothing.
@@ -76,6 +95,12 @@ require('telescope').setup {
     buffers = {
       -- Start in normal mode: j/k to move, dd to close a buffer, i to filter.
       initial_mode = 'normal',
+      -- Only here, not in `defaults.mappings`: a defaults mapping leaks into
+      -- every picker (that's why the old insert-mode <C-d> delete_buffer,
+      -- which shadowed live_grep's preview scroll, was dropped).
+      mappings = {
+        n = { ['dd'] = require('telescope.actions').delete_buffer },
+      },
     },
   },
   extensions = {
@@ -125,12 +150,21 @@ local symbol_kind_highlights = {
 -- user/colorscheme-overridable and auto-match the active theme. LSP
 -- semantic tokens have no "module" or "constructor" type, so those two
 -- fall back to the closest standard type (namespace / method).
-vim.api.nvim_set_hl(0, 'TelescopeResultsInterface', { link = '@lsp.type.interface', default = true })
-vim.api.nvim_set_hl(0, 'TelescopeResultsEnum', { link = '@lsp.type.enum', default = true })
-vim.api.nvim_set_hl(0, 'TelescopeResultsEnumMember', { link = '@lsp.type.enumMember', default = true })
-vim.api.nvim_set_hl(0, 'TelescopeResultsNamespace', { link = '@lsp.type.namespace', default = true })
-vim.api.nvim_set_hl(0, 'TelescopeResultsModule', { link = '@lsp.type.namespace', default = true })
-vim.api.nvim_set_hl(0, 'TelescopeResultsConstructor', { link = '@lsp.type.method', default = true })
+-- Re-applied on ColorScheme: `:colorscheme` runs `:hi clear`, which drops
+-- groups nothing else defines (e.g. Telescope's colorscheme preview).
+local function set_symbol_kind_highlights()
+  vim.api.nvim_set_hl(0, 'TelescopeResultsInterface', { link = '@lsp.type.interface', default = true })
+  vim.api.nvim_set_hl(0, 'TelescopeResultsEnum', { link = '@lsp.type.enum', default = true })
+  vim.api.nvim_set_hl(0, 'TelescopeResultsEnumMember', { link = '@lsp.type.enumMember', default = true })
+  vim.api.nvim_set_hl(0, 'TelescopeResultsNamespace', { link = '@lsp.type.namespace', default = true })
+  vim.api.nvim_set_hl(0, 'TelescopeResultsModule', { link = '@lsp.type.namespace', default = true })
+  vim.api.nvim_set_hl(0, 'TelescopeResultsConstructor', { link = '@lsp.type.method', default = true })
+end
+set_symbol_kind_highlights()
+vim.api.nvim_create_autocmd('ColorScheme', {
+  group = vim.api.nvim_create_augroup('telescope-symbol-kind-highlights', { clear = true }),
+  callback = set_symbol_kind_highlights,
+})
 
 local symbol_displayer = entry_display.create {
   separator = ' ',

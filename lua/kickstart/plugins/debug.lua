@@ -1,18 +1,14 @@
 -- debug.lua
 --
--- Shows how to use the DAP plugin to debug your code.
---
--- Primarily focused on configuring the debugger for Go, but can
--- be extended to other languages as well. That's why it's called
--- kickstart.nvim and not kitchen-sink.nvim ;)
+-- Debugging with nvim-dap + nvim-dap-ui, configured for C#/.NET via
+-- netcoredbg. netcoredbg itself is installed by mason-tool-installer (see
+-- `ensure_installed` in lua/custom/plugins/lspconfig.lua); the adapter and
+-- launch configuration are defined at the bottom of this file.
 
 vim.pack.add {
   'https://github.com/mfussenegger/nvim-dap',
   'https://github.com/rcarriga/nvim-dap-ui',
   'https://github.com/nvim-neotest/nvim-nio',
-  'https://github.com/mason-org/mason.nvim',
-  'https://github.com/jay-babu/mason-nvim-dap.nvim',
-  'https://github.com/leoluz/nvim-dap-go',
 }
 
 -- Basic debugging keymaps, feel free to change to your liking!
@@ -41,24 +37,6 @@ vim.keymap.set('n', '<F7>', toggle_dapui_float, { desc = 'Debug: Variables (floa
 
 local dap = require 'dap'
 local dapui = require 'dapui'
-
-require('mason-nvim-dap').setup {
-  -- Makes a best effort to setup the various debuggers with
-  -- reasonable debug configurations
-  automatic_installation = true,
-
-  -- You can provide additional configuration to the handlers,
-  -- see mason-nvim-dap README for more information
-  handlers = {},
-
-  -- You'll need to check that you have the required things installed
-  -- online, please don't ask me how to install them :)
-  ensure_installed = {
-    -- Update this to ensure that you have the debuggers for the langs you want
-    -- 'delve',
-    'netcoredbg',
-  },
-}
 
 -- Dap UI setup
 -- For more information, see |:help nvim-dap-ui|
@@ -109,8 +87,17 @@ vim.keymap.set({ 'n', 'v' }, '<leader>de', function() dapui.eval(nil, { enter = 
 vim.keymap.set({ 'n', 'v' }, 'Q', function() dapui.eval() end, { desc = 'DAP Peek' })
 
 -- Change breakpoint icons
-vim.api.nvim_set_hl(0, 'DapBreak', { fg = '#e51400' })
-vim.api.nvim_set_hl(0, 'DapStop', { fg = '#ffcc00' })
+-- Re-applied on ColorScheme: `:colorscheme` runs `:hi clear`, which would
+-- otherwise drop these two groups and leave the signs uncolored.
+local function set_breakpoint_highlights()
+  vim.api.nvim_set_hl(0, 'DapBreak', { fg = '#e51400' })
+  vim.api.nvim_set_hl(0, 'DapStop', { fg = '#ffcc00' })
+end
+set_breakpoint_highlights()
+vim.api.nvim_create_autocmd('ColorScheme', {
+  group = vim.api.nvim_create_augroup('dap-breakpoint-highlights', { clear = true }),
+  callback = set_breakpoint_highlights,
+})
 local breakpoint_icons = vim.g.have_nerd_font
     and { Breakpoint = '', BreakpointCondition = '', BreakpointRejected = '', LogPoint = '', Stopped = '' }
   or { Breakpoint = '●', BreakpointCondition = '⊜', BreakpointRejected = '⊘', LogPoint = '◆', Stopped = '⭔' }
@@ -190,16 +177,6 @@ vim.api.nvim_create_autocmd('VimResized', {
     end
   end,
 })
-
--- Install golang specific config
--- require('dap-go').setup {
-  -- delve = {
-    -- On Windows delve must be run attached or it crashes.
-    -- See https://github.com/leoluz/nvim-dap-go/blob/main/README.md#configuring
---     detached = vim.fn.has 'win32' == 0,
---   },
--- }
-
 
 dap.adapters.coreclr = {
   type = 'executable',

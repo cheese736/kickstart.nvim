@@ -17,9 +17,13 @@ vim.lsp.config('roslyn', {
   -- (Crashdummyy registry's `roslyn`) installs its shim as `roslyn.cmd`.
   -- --logLevel / --extensionLogDirectory are required for this build: without
   -- them the server prints its usage text to stdout and corrupts the LSP framing.
+  -- Error, not Information: the server forwards its log to the client as
+  -- window/logMessage, and at lower levels every solution load re-sent the
+  -- same project-load warnings (NuGet source mapping, package advisories),
+  -- which piled up in lsp.log (47 MB) and cost JSON decoding on our side.
   cmd = {
     vim.fs.joinpath(vim.fn.stdpath 'data', 'mason', 'bin', 'roslyn.cmd'),
-    '--logLevel=Information',
+    '--logLevel=Error',
     '--extensionLogDirectory=' .. vim.fs.joinpath(vim.fn.stdpath 'log', 'roslyn'),
     '--stdio',
   },
@@ -71,15 +75,20 @@ vim.lsp.config('roslyn', {
 -- how to jump LuaSnip sessions (snippets.preset = 'luasnip'), not the
 -- native vim.snippet engine, so using LuaSnip here lets the existing Tab
 -- keymap jump between <summary>/<param>/<returns> for free.
+local doc_comment_group = vim.api.nvim_create_augroup('roslyn-doc-comment-auto-insert', { clear = true })
 vim.api.nvim_create_autocmd('LspAttach', {
-  group = vim.api.nvim_create_augroup('roslyn-doc-comment-auto-insert', { clear = true }),
+  group = doc_comment_group,
   callback = function(args)
     local client = vim.lsp.get_client_by_id(args.data.client_id)
     if not (client and client.name == 'roslyn') then return end
     local bufnr = args.buf
 
+    -- Roslyn re-attaching to this buffer (e.g. :LspRestart) would otherwise
+    -- stack a second handler next to the old one.
+    vim.api.nvim_clear_autocmds { group = doc_comment_group, buffer = bufnr }
     vim.api.nvim_create_autocmd('InsertCharPre', {
       desc = 'Roslyn: expand /// into an XML doc comment skeleton',
+      group = doc_comment_group,
       buffer = bufnr,
       callback = function()
         if vim.v.char ~= '/' then return end
@@ -188,7 +197,8 @@ local function dotnet_run(cmd)
   dotnet_term.win = vim.api.nvim_get_current_win()
 end
 
-require('which-key').add { { '<leader>d', group = '[D]otnet' } }
+-- Shared with the Debug: keymaps in kickstart.plugins.debug (<leader>dx, dc, du...).
+require('which-key').add { { '<leader>d', group = '[D]otnet / Debug' } }
 vim.keymap.set('n', '<leader>db', function() dotnet_run 'dotnet build' end, { desc = 'Dotnet: [B]uild' })
 vim.keymap.set('n', '<leader>dt', function() dotnet_run 'dotnet test' end, { desc = 'Dotnet: [T]est' })
 vim.keymap.set('n', '<leader>dw', function() dotnet_run 'dotnet watch run' end, { desc = 'Dotnet: [W]atch run' })

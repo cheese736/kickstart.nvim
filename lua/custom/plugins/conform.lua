@@ -17,6 +17,9 @@ local enabled_filetypes = {
 require('conform').setup {
   notify_on_error = true,
   format_on_save = function(bufnr)
+    -- Set while the InsertLeave autosave below writes a buffer it has
+    -- already formatted (asynchronously); don't format it a second time.
+    if vim.b[bufnr].skip_format_on_save then return nil end
     if enabled_filetypes[vim.bo[bufnr].filetype] then
       return { timeout_ms = 500 }
     else
@@ -87,14 +90,29 @@ vim.keymap.set('n', 'p', paste_and_format('p', false), { desc = 'Paste after and
 vim.keymap.set('n', 'P', paste_and_format('P', false), { desc = 'Paste before and format' })
 vim.keymap.set('v', 'p', paste_and_format('p', true), { desc = 'Paste over selection and format' })
 
--- Also save when leaving Insert mode (for filetypes enabled above), which
--- triggers `format_on_save` above rather than formatting directly here.
+-- Also format + save when leaving Insert mode (for filetypes enabled above).
+-- Formats asynchronously and writes once that's done, so <Esc> never blocks
+-- waiting on Roslyn/prettier the way format_on_save's synchronous path
+-- (up to timeout_ms) would; a manual `:w` still goes through format_on_save.
 local format_on_insert_leave_group = vim.api.nvim_create_augroup('kickstart-format-on-insert-leave', { clear = true })
 vim.api.nvim_create_autocmd('InsertLeave', {
   group = format_on_insert_leave_group,
   callback = function(event)
-    if enabled_filetypes[vim.bo[event.buf].filetype] and vim.bo[event.buf].buftype == '' and vim.fn.bufname(event.buf) ~= '' then
-      vim.cmd 'update'
-    end
+    local buf = event.buf
+    if not (enabled_filetypes[vim.bo[buf].filetype] and vim.bo[buf].buftype == '' and vim.fn.bufname(buf) ~= '') then return end
+    if not vim.bo[buf].modified then return end -- like `:update`: nothing to save
+
+    require('conform').format({ bufnr = buf, async = true }, function()
+      -- Save even if formatting failed (conform already reported it), like
+      -- the old synchronous path. But if Insert mode was re-entered in this
+      -- buffer meanwhile, leave the save to that session's InsertLeave.
+      if not (vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified) then return end
+      if vim.api.nvim_get_current_buf() == buf and vim.api.nvim_get_mode().mode:find '^i' then return end
+
+      vim.b[buf].skip_format_on_save = true
+      local ok, err = pcall(vim.api.nvim_buf_call, buf, function() vim.cmd 'update' end)
+      vim.b[buf].skip_format_on_save = nil
+      if not ok then vim.notify(tostring(err), vim.log.levels.ERROR) end
+    end)
   end,
 })
