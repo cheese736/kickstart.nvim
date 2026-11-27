@@ -16,18 +16,54 @@ vim.pack.add(plugins)
 vim.keymap.set('n', '\\', '<Cmd>Neotree reveal<CR>', { desc = 'NeoTree reveal', silent = true })
 
 local tfvc = require 'custom.tfvc'
-local fs_commands = require 'neo-tree.sources.filesystem.commands'
+local manager = require 'neo-tree.sources.manager'
 
 local function tfvc_command(action)
   return function(state)
     local node = state.tree:get_node()
-    tfvc[action](node.path, node.type, function()
-      fs_commands.refresh(state)
-    end)
+    tfvc[action](node.path, node.type, function() manager.refresh(state.name) end)
   end
 end
 
+-- The T-prefixed TFVC commands, available in both the Files tab and the
+-- TFVC tab (lua/custom/tfvc_tree.lua: the pending changes as a tree).
+local tfvc_commands = {
+  tfvc_checkout = tfvc_command 'checkout',
+  tfvc_checkin = tfvc_command 'checkin',
+  tfvc_undo = tfvc_command 'undo',
+  tfvc_delete = tfvc_command 'delete',
+  tfvc_status = tfvc_command 'status',
+  tfvc_pending = function() require('neo-tree.command').execute { source = 'tfvc' } end,
+  tfvc_diff = function(state)
+    local node = state.tree:get_node()
+    if node.type ~= 'file' then
+      vim.notify('TFVC diff works on files only', vim.log.levels.WARN, { title = 'TFVC' })
+      return
+    end
+    local path = node.path
+    -- Open the file in the editor window first (this also closes the
+    -- float), then diff it once neo-tree has finished switching windows.
+    state.commands.open(state)
+    vim.schedule(function() require('custom.tfvc_diff').compare(path) end)
+  end,
+}
+
+local function tfvc_mappings()
+  return {
+    ['\\'] = 'close_window',
+    ['T'] = { 'show_help', config = { title = 'TFVC', prefix_key = 'T' }, nowait = false },
+    ['Tc'] = { 'tfvc_checkout', nowait = false },
+    ['Ti'] = { 'tfvc_checkin', nowait = false },
+    ['Tu'] = { 'tfvc_undo', nowait = false },
+    ['Td'] = { 'tfvc_delete', nowait = false },
+    ['Ts'] = { 'tfvc_status', nowait = false },
+    ['Tp'] = { 'tfvc_pending', nowait = false },
+    ['TD'] = { 'tfvc_diff', nowait = false },
+  }
+end
+
 require('neo-tree').setup {
+  sources = { 'filesystem', 'buffers', 'git_status', 'custom.tfvc_tree' },
   -- Global commands/mappings apply to every source (Files, Buffers, Git, ...).
   -- Press `?` in the tree for a popup listing every key of the current tab.
   commands = {
@@ -47,42 +83,19 @@ require('neo-tree').setup {
   },
   source_selector = {
     winbar = true,
+    sources = {
+      { source = 'filesystem' },
+      { source = 'buffers' },
+      { source = 'git_status' },
+      { source = 'tfvc' },
+    },
   },
   filesystem = {
-    commands = {
-      tfvc_checkout = tfvc_command 'checkout',
-      tfvc_checkin = tfvc_command 'checkin',
-      tfvc_undo = tfvc_command 'undo',
-      tfvc_delete = tfvc_command 'delete',
-      tfvc_status = tfvc_command 'status',
-      tfvc_pending = function()
-        require('custom.tfvc_pending').open()
-      end,
-      tfvc_diff = function(state)
-        local node = state.tree:get_node()
-        if node.type ~= 'file' then
-          vim.notify('TFVC diff works on files only', vim.log.levels.WARN, { title = 'TFVC' })
-          return
-        end
-        local path = node.path
-        -- Open the file in the editor window first (this also closes the
-        -- float), then diff it once neo-tree has finished switching windows.
-        fs_commands.open(state)
-        vim.schedule(function() require('custom.tfvc_diff').compare(path) end)
-      end,
-    },
-    window = {
-      mappings = {
-        ['\\'] = 'close_window',
-        ['T'] = { 'show_help', config = { title = 'TFVC', prefix_key = 'T' }, nowait = false },
-        ['Tc'] = { 'tfvc_checkout', nowait = false },
-        ['Ti'] = { 'tfvc_checkin', nowait = false },
-        ['Tu'] = { 'tfvc_undo', nowait = false },
-        ['Td'] = { 'tfvc_delete', nowait = false },
-        ['Ts'] = { 'tfvc_status', nowait = false },
-        ['Tp'] = { 'tfvc_pending', nowait = false },
-        ['TD'] = { 'tfvc_diff', nowait = false },
-      },
-    },
+    commands = tfvc_commands,
+    window = { mappings = tfvc_mappings() },
+  },
+  tfvc = {
+    commands = tfvc_commands,
+    window = { mappings = tfvc_mappings() },
   },
 }

@@ -1,9 +1,9 @@
 -- TFVC (Team Foundation Version Control) CLI wrapper
 -- Used by lua/kickstart/plugins/neo-tree.lua to run tf.exe against the
--- node under the cursor in the neo-tree filesystem window, and by the
--- InsertEnter checkout prompt at the bottom of this file. init.lua requires
--- this module at startup so that prompt is registered even if neo-tree
--- is never loaded.
+-- node under the cursor in the neo-tree filesystem window, by the TFVC tab
+-- (lua/custom/tfvc_tree.lua), and by the InsertEnter checkout prompt at the
+-- bottom of this file. init.lua requires this module at startup so that
+-- prompt is registered even if neo-tree is never loaded.
 
 local M = {}
 
@@ -16,7 +16,7 @@ local WORKSPACE = 'MIS_3420'
 -- Common parent of all of MIS_3420's working folders (`tf workfold`:
 -- ...\SourceCode, ...\Devsite, ...\TeamNexgen.Surgery\Com.TeamNexgen.Surgery_Dev).
 -- Not itself a mapped folder, so it can't be passed to tf as an itemspec;
--- it's only stripped from paths for display (Pending Changes popup, diff buffer names).
+-- it's only stripped from paths for display (TFVC tab, diff buffer names).
 M.WORKSPACE_ROOT = 'W:\\Visual Studio 2022'
 
 --- tf.exe writes its output in the console code page (cp950/Big5 on this
@@ -53,8 +53,7 @@ end
 function M.is_tfvc_path(path) return path:sub(1, #SUBST_PREFIX):lower() == SUBST_PREFIX:lower() end
 
 --- Like `is_tfvc_path`, but also accepts paths already in the W:\ form
---- (e.g. files opened from the Pending Changes popup, whose `local` paths
---- come back from `tf status` as W:\...).
+--- (e.g. a buffer opened through a W:\ path, the form `tf status` reports).
 --- @param path string
 function M.is_workspace_path(path) return M.is_tfvc_path(path) or path:sub(1, #WORKSPACE_PREFIX):lower() == WORKSPACE_PREFIX:lower() end
 
@@ -112,9 +111,26 @@ local function chg_label(chg)
   return label ~= '' and label or '?'
 end
 
+local xml_entities = { lt = '<', gt = '>', quot = '"', apos = "'", amp = '&' }
+
+--- Decode the escapes XML uses in attribute values (`&amp;`, `&#39;`, ...).
+local function xml_unescape(s)
+  return (
+    s:gsub('&(#?)(x?)(%w+);', function(num, hex, name)
+      if num == '#' then
+        local code = tonumber(name, hex == 'x' and 16 or 10)
+        return code and vim.fn.nr2char(code) or nil
+      end
+      return xml_entities[hex .. name]
+    end)
+  )
+end
+
 --- List all pending changes in the TFVC workspace.
 --- No itemspec: with `-workspace:` alone, tf reports every pending change in
 --- that workspace, across all of its working folders.
+--- Each change: `local_path` (W:\...), `item` (server path), `item_type`
+--- ('File' or 'Folder'), `chg` (e.g. 'Edit Lock') and its short `label`.
 --- @param on_done fun(changes: table[]|nil, err: string|nil)
 function M.list_pending_changes(on_done)
   local args = {
@@ -132,23 +148,26 @@ function M.list_pending_changes(on_done)
     for line in out:gmatch '[^\r\n]+' do
       local attrs_str = line:match '<PendingChange%s+(.-)%s*/>'
       if attrs_str then
-        local chg, local_path, item
+        local chg, local_path, item, item_type
         for key, value in attrs_str:gmatch '(%w+)="([^"]-)"' do
+          value = xml_unescape(value)
           if key == 'chg' then
             chg = value
           elseif key == 'local' then
             local_path = value
           elseif key == 'item' then
             item = value
+          elseif key == 'type' then
+            item_type = value
           end
         end
         if local_path then
           table.insert(changes, {
             local_path = local_path,
             item = item,
+            item_type = item_type,
             chg = chg or '',
             label = chg_label(chg or ''),
-            included = true,
           })
         end
       end
@@ -159,12 +178,23 @@ end
 
 --- Checkin multiple files in one call.
 --- @param paths string[]
---- @param comment string
+--- @param comment string the comment, or '@' .. path of a file holding it (multi-line)
 --- @param on_done fun(ok: boolean, stdout: string, stderr: string)|nil
 function M.checkin_many(paths, comment, on_done)
   local args = { 'checkin' }
   vim.list_extend(args, paths)
   vim.list_extend(args, { '-comment:' .. comment, '-noprompt', '-collection:' .. COLLECTION, '-workspace:' .. WORKSPACE })
+  M.run(args, on_done)
+end
+
+--- Undo the pending changes of several items in one call. `-noprompt`:
+--- callers confirm first.
+--- @param paths string[] local paths as `tf status` reports them (W:\...)
+--- @param on_done fun(ok: boolean, stdout: string, stderr: string)|nil
+function M.undo_many(paths, on_done)
+  local args = { 'undo' }
+  vim.list_extend(args, paths)
+  table.insert(args, '-noprompt')
   M.run(args, on_done)
 end
 

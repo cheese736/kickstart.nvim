@@ -251,7 +251,7 @@ do
     callback = function() vim.diagnostic.enable(true) end,
   })
 
-  vim.keymap.set('n', '<leader>vp', function() require('custom.tfvc_pending').open() end, { desc = 'TFVC Pending Changes' })
+  vim.keymap.set('n', '<leader>vp', function() require('neo-tree.command').execute { source = 'tfvc' } end, { desc = 'TFVC Pending Changes' })
   vim.keymap.set('n', '<leader>vd', function() require('custom.tfvc_diff').compare() end, { desc = 'TFVC Diff with workspace version' })
   -- Registers the "read-only file -> run TFVC checkout?" prompt on InsertEnter
   -- (bottom of tfvc.lua). Required explicitly: it used to get registered only
