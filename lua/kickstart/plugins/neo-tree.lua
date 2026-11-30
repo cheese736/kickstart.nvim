@@ -16,8 +16,22 @@ vim.pack.add(plugins)
 vim.keymap.set('n', '\\', '<Cmd>Neotree reveal<CR>', { desc = 'NeoTree reveal', silent = true })
 
 require('neo-tree').setup {
+  -- Global commands/mappings apply to every source (Files, Buffers, Git, ...).
+  -- Press `?` in the tree for a popup listing every key of the current tab.
+  commands = {
+    -- `y` is neo-tree's own file clipboard (for `p` paste), not a path copy.
+    copy_path = function(state)
+      local path = state.tree:get_node().path
+      if not path then return end
+      vim.fn.setreg('+', path)
+      vim.notify('Copied: ' .. path, vim.log.levels.INFO, { title = 'Neo-tree' })
+    end,
+  },
   window = {
     position = 'float',
+    mappings = {
+      ['Y'] = { 'copy_path', desc = 'copy absolute path' },
+    },
   },
   source_selector = {
     winbar = true,
