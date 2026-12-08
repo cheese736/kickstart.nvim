@@ -75,6 +75,14 @@ vim.lsp.config('roslyn', {
 -- how to jump LuaSnip sessions (snippets.preset = 'luasnip'), not the
 -- native vim.snippet engine, so using LuaSnip here lets the existing Tab
 -- keymap jump between <summary>/<param>/<returns> for free.
+--
+-- Also collapses Roslyn's three-line <summary> block into one line
+-- (`/// <summary>$0</summary>`). The pattern tolerates any indentation and
+-- CRLF, since the server owns the exact whitespace in newText.
+local function single_line_summary(text)
+  return (text:gsub('<summary>[ \t]*\r?\n[ \t]*///[ \t]*(.-)[ \t]*\r?\n[ \t]*///[ \t]*</summary>', '<summary>%1</summary>', 1))
+end
+
 local doc_comment_group = vim.api.nvim_create_augroup('roslyn-doc-comment-auto-insert', { clear = true })
 vim.api.nvim_create_autocmd('LspAttach', {
   group = doc_comment_group,
@@ -110,7 +118,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
           ---@diagnostic disable-next-line: param-type-mismatch
           client:request('textDocument/_vs_onAutoInsert', params, function(err, result)
             if err or not result then return end
-            require('luasnip').lsp_expand(result._vs_textEdit.newText)
+            require('luasnip').lsp_expand(single_line_summary(result._vs_textEdit.newText))
           end, bufnr)
         end, 1)
       end,
