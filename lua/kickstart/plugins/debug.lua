@@ -20,19 +20,10 @@
 --     與原本 D: 的 client 同時掛在 buffer 上（CodeLens 重複），tfvc.lua 等也都得跟著認 W: 路徑。
 --
 -- 做法：nvim 內部一律維持 D:\ 真實路徑，只在與除錯器溝通時轉換（送出 D: → W:、收到 W: → D:），
--- 實作在下方 dap.adapters.coreclr 附近。
-local subst_real_prefix = 'D:\\Substitute\\W\\' -- 結尾含反斜線，避免誤配到 D:\Substitute\Wxxx
-local subst_prefix = 'W:\\'
-
--- 把 path 的 from 前綴換成 to；不在 from 底下的路徑回傳 nil。
--- 先統一成反斜線、比對時忽略大小寫（Windows 路徑不分大小寫）。
-local function swap_prefix(path, from, to)
-  local p = path:gsub('/', '\\')
-  if p:lower():sub(1, #from) == from:lower() then return to .. p:sub(#from + 1) end
-end
-
-local function to_subst(path) return swap_prefix(path, subst_real_prefix, subst_prefix) end
-local function to_real(path) return swap_prefix(path, subst_prefix, subst_real_prefix) end
+-- 實作在下方 dap.adapters.coreclr 附近。F5 的 dotnet build 也從 W: 執行，PDB 才會記 W: 路徑
+-- （轉換函式與這點的說明在 lua/custom/dotnet_solution.lua）。
+local solution = require 'custom.dotnet_solution'
+local to_subst, to_real = solution.to_subst, solution.to_real
 
 -- 這個檔案改為第一次按除錯鍵時才載入（見 init.lua SECTION 9），所以 v:oldfiles 的
 -- W:\ → D:\ 修正（必須在 VimEnter 時執行）已移到 lua/custom/tfvc.lua。
@@ -247,12 +238,11 @@ end
 --   1. 列出 cwd 下 .sln 裡可執行的專案（Web / Worker SDK 或 OutputType Exe，測試專案交給
 --      neotest 的 <leader>td）讓你選；只有一個就直接用，上次選的排第一個。
 --      cwd 下沒有 .sln 時改列 cwd 裡的 .csproj（cwd 就是專案資料夾的舊用法）。
---   2. 在 cwd 執行 dotnet build（建置整個方案）。
+--   2. 在 cwd 執行 dotnet build（建置整個方案）；cwd 換成 W: 執行，PDB 才會記 W: 路徑。
 --   3. 以 `dotnet msbuild -getProperty:TargetPath` 取得該專案的 dll：AssemblyName 是
 --      Com.$(MSBuildProjectName) 這類 MSBuild 運算式，自己拼檔名不可靠。
 --   4. 程式的工作目錄設為專案資料夾（ASP.NET 的 ContentRoot，appsettings.json 從這裡讀），
 --      launchSettings.json 也讀該專案的。
-local solution = require 'custom.dotnet_solution'
 local last_startup -- 這次開 nvim 最後選的啟動專案（.csproj 路徑）
 
 -- 在 nvim-dap 準備設定的 coroutine 裡等待 callback 形式的非同步結果。resume 一律 schedule：
@@ -331,10 +321,11 @@ local launch = setmetatable({ type = 'coreclr', name = 'launch - netcoredbg', re
 
     -- 先建置，避免 bin 內是舊 dll 導致中斷點綁不上。
     vim.notify 'dotnet build...'
-    local build = dotnet({ 'build', '-c', 'Debug', '-v', 'q' }, root)
+    local build_cwd = solution.build_cwd(root)
+    local build = dotnet({ 'build', '-c', 'Debug', '-v', 'q' }, build_cwd)
     if build.code ~= 0 then return abort('dotnet build 失敗:\n' .. (build.stdout or '')) end
 
-    local prop = dotnet({ 'msbuild', project.path, '-getProperty:TargetPath', '-p:Configuration=Debug' }, root)
+    local prop = dotnet({ 'msbuild', to_subst(project.path) or project.path, '-getProperty:TargetPath', '-p:Configuration=Debug' }, build_cwd)
     local dll = vim.trim(prop.stdout or '')
     if prop.code ~= 0 or dll == '' or not vim.uv.fs_stat(dll) then
       return abort('找不到 ' .. project.name .. ' 的建置輸出:\n' .. (dll ~= '' and dll or prop.stderr or ''))
@@ -344,7 +335,7 @@ local launch = setmetatable({ type = 'coreclr', name = 'launch - netcoredbg', re
     return vim.tbl_extend('force', config, {
       -- dll 路徑也轉成 W:，讓 netcoredbg 載入的模組路徑與 PDB 一致。
       program = to_subst(dll) or dll,
-      cwd = project_dir,
+      cwd = to_subst(project_dir) or project_dir,
       env = launch_env(project_dir),
     })
   end,

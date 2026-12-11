@@ -236,13 +236,17 @@ vim.api.nvim_create_autocmd('LspAttach', {
 
 -- Quick dotnet CLI terminal, reusing a single scratch split so repeated
 -- commands don't stack up windows.
+-- Runs from the W: (subst) path, like Visual Studio: building from D:\ would
+-- record D:\ source paths in the PDBs, so debugger breakpoints (sent as W:)
+-- never bind, e.g. when attaching to `dotnet watch run`. See
+-- lua/custom/dotnet_solution.lua.
 local dotnet_term = { win = nil }
 
 local function dotnet_run(cmd)
   if dotnet_term.win and vim.api.nvim_win_is_valid(dotnet_term.win) then vim.api.nvim_win_close(dotnet_term.win, true) end
   vim.cmd 'botright new'
   vim.api.nvim_win_set_height(0, 15)
-  vim.fn.jobstart(cmd, { term = true })
+  vim.fn.jobstart(cmd, { term = true, cwd = require('custom.dotnet_solution').build_cwd() })
   vim.cmd.startinsert()
   dotnet_term.win = vim.api.nvim_get_current_win()
 end
