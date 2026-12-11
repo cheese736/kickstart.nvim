@@ -188,72 +188,115 @@ dap.adapters.coreclr = {
   args = { '--interpreter=vscode' },
 }
 
+-- 啟動專案（對應 VS 的「設定為啟動專案」）
+--
+-- nvim 的 cwd 放在方案（.sln）那層，讓 dotnet 指令讀得到方案設定。F5 選 launch 後：
+--   1. 列出 cwd 下 .sln 裡可執行的專案（Web / Worker SDK 或 OutputType Exe，測試專案交給
+--      neotest 的 <leader>td）讓你選；只有一個就直接用，上次選的排第一個。
+--      cwd 下沒有 .sln 時改列 cwd 裡的 .csproj（cwd 就是專案資料夾的舊用法）。
+--   2. 在 cwd 執行 dotnet build（建置整個方案）。
+--   3. 以 `dotnet msbuild -getProperty:TargetPath` 取得該專案的 dll：AssemblyName 是
+--      Com.$(MSBuildProjectName) 這類 MSBuild 運算式，自己拼檔名不可靠。
+--   4. 程式的工作目錄設為專案資料夾（ASP.NET 的 ContentRoot，appsettings.json 從這裡讀），
+--      launchSettings.json 也讀該專案的。
+local solution = require 'custom.dotnet_solution'
+local last_startup -- 這次開 nvim 最後選的啟動專案（.csproj 路徑）
+
+-- 在 nvim-dap 準備設定的 coroutine 裡等待 callback 形式的非同步結果。resume 一律 schedule：
+-- callback 可能被同步呼叫（例如內建的 vim.ui.select），那時 coroutine 還沒 yield；
+-- vim.system 的 callback 則是在 fast event 裡。
+local function await(start)
+  local co = coroutine.running()
+  start(function(result)
+    vim.schedule(function() coroutine.resume(co, result) end)
+  end)
+  return coroutine.yield()
+end
+
+local function dotnet(args, cwd)
+  return await(function(cb) vim.system(vim.list_extend({ 'dotnet' }, args), { text = true, cwd = cwd }, cb) end)
+end
+
+local function is_runnable(csproj)
+  local ok, lines = pcall(vim.fn.readfile, csproj)
+  if not ok then return false end
+  local text = table.concat(lines, '\n')
+  if text:find('Microsoft.NET.Test.Sdk', 1, true) or text:find('<IsTestProject>true', 1, true) then return false end
+  local output_type = (text:match '<OutputType>%s*(%w+)%s*</OutputType>' or ''):lower()
+  return text:find('Microsoft.NET.Sdk.Web', 1, true) ~= nil
+    or text:find('Microsoft.NET.Sdk.Worker', 1, true) ~= nil
+    or output_type == 'exe'
+    or output_type == 'winexe'
+end
+
+local function startup_projects(root)
+  local projects = solution.projects(root)
+  if #projects == 0 then
+    for _, csproj in ipairs(vim.fn.glob(root .. '/*.csproj', true, true)) do
+      table.insert(projects, { name = vim.fn.fnamemodify(csproj, ':t:r'), path = vim.fs.normalize(csproj) })
+    end
+  end
+  projects = vim.tbl_filter(function(p) return is_runnable(p.path) end, projects)
+  table.sort(projects, function(a, b) return a.name < b.name end)
+  for i, p in ipairs(projects) do
+    if p.path == last_startup then
+      table.insert(projects, 1, table.remove(projects, i))
+      break
+    end
+  end
+  return projects
+end
+
+-- netcoredbg 不會套用 launchSettings.json，這裡手動讀 https profile 的網址，避免退回預設 port 5000。
+local function launch_env(project_dir)
+  local env = { ASPNETCORE_ENVIRONMENT = 'Development' }
+  local path = project_dir .. '/Properties/launchSettings.json'
+  if vim.uv.fs_stat(path) then
+    local ok, json = pcall(vim.json.decode, table.concat(vim.fn.readfile(path), '\n'))
+    local profile = ok and json.profiles and json.profiles.https
+    if profile and profile.applicationUrl then env.ASPNETCORE_URLS = profile.applicationUrl end
+  end
+  return env
+end
+
+-- program / cwd / env 都取決於選到的專案，所以整份設定用 __call 產生：nvim-dap 在 coroutine 裡
+-- 呼叫它（dap.lua 的 prepare_config），可以在裡面等選單與建置；任一欄位是 dap.ABORT 就中止。
+local launch = setmetatable({ type = 'coreclr', name = 'launch - netcoredbg', request = 'launch' }, {
+  __call = function(config)
+    local function abort(msg)
+      if msg then vim.notify(msg, vim.log.levels.ERROR) end
+      return vim.tbl_extend('force', config, { program = dap.ABORT })
+    end
+
+    local root = vim.fn.getcwd()
+    local projects = startup_projects(root)
+    if #projects == 0 then return abort('在 ' .. root .. ' 找不到可執行的專案（.sln 或 .csproj）') end
+    local project = #projects == 1 and projects[1]
+      or await(function(cb) vim.ui.select(projects, { prompt = '啟動專案', format_item = function(p) return p.name end }, cb) end)
+    if not project then return abort() end
+    last_startup = project.path
+
+    -- 先建置，避免 bin 內是舊 dll 導致中斷點綁不上。
+    vim.notify 'dotnet build...'
+    local build = dotnet({ 'build', '-c', 'Debug', '-v', 'q' }, root)
+    if build.code ~= 0 then return abort('dotnet build 失敗:\n' .. (build.stdout or '')) end
+
+    local prop = dotnet({ 'msbuild', project.path, '-getProperty:TargetPath', '-p:Configuration=Debug' }, root)
+    local dll = vim.trim(prop.stdout or '')
+    if prop.code ~= 0 or dll == '' or not vim.uv.fs_stat(dll) then
+      return abort('找不到 ' .. project.name .. ' 的建置輸出:\n' .. (dll ~= '' and dll or prop.stderr or ''))
+    end
+
+    local project_dir = vim.fs.dirname(project.path)
+    return vim.tbl_extend('force', config, {
+      program = dll,
+      cwd = project_dir,
+      env = launch_env(project_dir),
+    })
+  end,
+})
+
+-- The "attach - netcoredbg" configuration is appended by custom.plugins.dotnet.
 dap.configurations.cs = {
-  {
-    type = 'coreclr',
-    name = 'launch - netcoredbg',
-    request = 'launch',
-    -- netcoredbg 不會套用 launchSettings.json，這裡手動讀 https profile 的網址，避免退回預設 port 5000。
-    env = function()
-      local env = { ASPNETCORE_ENVIRONMENT = 'Development' }
-      local path = vim.fn.getcwd() .. '/Properties/launchSettings.json'
-      if vim.uv.fs_stat(path) then
-        local ok, json = pcall(vim.json.decode, table.concat(vim.fn.readfile(path), '\n'))
-        local profile = ok and json.profiles and json.profiles.https
-        if profile and profile.applicationUrl then env.ASPNETCORE_URLS = profile.applicationUrl end
-      end
-      return env
-    end,
-    program = function()
-      -- F5 前先建置，避免 bin 內是舊 dll 導致中斷點綁不上。
-      vim.notify 'dotnet build...'
-      local build = vim.system({ 'dotnet', 'build', '-c', 'Debug', '-v', 'q' }, { text = true }):wait()
-      if build.code ~= 0 then
-        vim.notify('dotnet build 失敗:\n' .. (build.stdout or ''), vim.log.levels.ERROR)
-        return dap.ABORT
-      end
-      local dlls = vim.fn.glob(vim.fn.getcwd() .. '/bin/Debug/**/*.dll', true, true)
-      if #dlls == 1 then
-        return dlls[1]
-      end
-
-      return coroutine.create(function(dap_run_co)
-        local actions = require 'telescope.actions'
-        local action_state = require 'telescope.actions.state'
-
-        local function on_select(path)
-          coroutine.resume(dap_run_co, path)
-        end
-
-        local attach_mappings = function(prompt_bufnr, map)
-          local function choose()
-            local selection = action_state.get_selected_entry()
-            actions.close(prompt_bufnr)
-            on_select(selection and (selection.path or selection.value) or nil)
-          end
-          actions.select_default:replace(choose)
-          map({ 'i', 'n' }, '<esc>', function()
-            actions.close(prompt_bufnr)
-            on_select(nil)
-          end)
-          return true
-        end
-
-        if #dlls > 1 then
-          require('telescope.pickers').new({}, {
-            prompt_title = 'Select .dll to debug',
-            finder = require('telescope.finders').new_table { results = dlls },
-            sorter = require('telescope.config').values.generic_sorter {},
-            attach_mappings = attach_mappings,
-          }):find()
-        else
-          require('telescope.builtin').find_files {
-            prompt_title = 'Locate .dll to debug',
-            cwd = vim.fn.getcwd() .. '/bin',
-            attach_mappings = attach_mappings,
-          }
-        end
-      end)
-    end,
-  },
+  launch,
 }

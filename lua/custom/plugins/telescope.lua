@@ -498,6 +498,18 @@ vim.keymap.set('n', '<leader>sg', builtin.live_grep, { desc = '[S]earch by [G]re
 vim.keymap.set('n', '<leader>sd', builtin.diagnostics, { desc = '[S]earch [D]iagnostics' })
 vim.keymap.set('n', '<leader>sr', builtin.resume, { desc = '[S]earch [R]esume' })
 vim.keymap.set('n', '<leader>s.', builtin.oldfiles, { desc = '[S]earch Recent Files ("." for repeat)' })
+
+-- Solution-wide variants of sf / sg, like searching Visual Studio's Solution
+-- Explorer: a .sln may reference projects outside its folder (e.g.
+-- ..\Com.TeamNexgen.Core\TeamNexgen.Core), which the cwd-scoped pickers never
+-- see. Searches the cwd plus those project folders (dotnet_solution.lua); with
+-- no .sln in the cwd it's just the cwd.
+vim.keymap.set('n', '<leader>sF', function()
+  builtin.find_files { search_dirs = require('custom.dotnet_solution').search_dirs(), prompt_title = 'Find Files (Solution)' }
+end, { desc = '[S]earch [F]iles in solution' })
+vim.keymap.set('n', '<leader>sG', function()
+  builtin.live_grep { search_dirs = require('custom.dotnet_solution').search_dirs(), prompt_title = 'Live Grep (Solution)' }
+end, { desc = '[S]earch by [G]rep in solution' })
 vim.keymap.set('n', '<leader>sc', builtin.commands, { desc = '[S]earch [C]ommands' })
 vim.keymap.set('n', '<leader><leader>', builtin.buffers, { desc = '[ ] Find existing buffers' })
 
